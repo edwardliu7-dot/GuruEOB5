@@ -73,10 +73,24 @@ export default function Poin() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [kelasFilter, setKelasFilter] = useState<string>("all");     // used inside dialog
   const [rekapKelasFilter, setRekapKelasFilter] = useState<string>("all"); // used in Rekap tab
-  const [activeTab, setActiveTab] = useState<"Riwayat" | "Rekap Siswa">("Riwayat");
+  const [activeTab, setActiveTab] = useState<"Riwayat" | "Rekap per Kelas">("Riwayat");
+  const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
   const [editingPoint, setEditingPoint] = useState<string | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const {
+    data: selectedStudentPoints,
+    isLoading: isSelectedStudentPointsLoading,
+    isError: isSelectedStudentPointsError,
+  } = useListPoints(
+    selectedStudent ? { studentId: selectedStudent.id } : undefined,
+    {
+      query: {
+        queryKey: ["/api/points", { studentId: selectedStudent?.id }],
+        enabled: !!selectedStudent,
+      },
+    },
+  );
 
   const kelasList = useMemo(
     () => [...new Set((students ?? []).map((s: any) => s.kelas))].sort(),
@@ -150,6 +164,22 @@ export default function Poin() {
   const filteredRekapRows = useMemo(
     () => rekapRows.filter((r: any) => rekapKelasFilter === "all" || r.kelas === rekapKelasFilter),
     [rekapRows, rekapKelasFilter],
+  );
+
+  const sortedSelectedStudentPoints = useMemo(
+    () => [...(selectedStudentPoints ?? [])].sort((a: any, b: any) => b.tanggal.localeCompare(a.tanggal)),
+    [selectedStudentPoints],
+  );
+  const selectedStudentTotals = useMemo(
+    () => sortedSelectedStudentPoints.reduce(
+      (totals: { positif: number; negatif: number }, point: any) => {
+        if (point.jenis === "positif") totals.positif += point.poin;
+        else totals.negatif += point.poin;
+        return totals;
+      },
+      { positif: 0, negatif: 0 },
+    ),
+    [sortedSelectedStudentPoints],
   );
 
   // ---- Edit dialog ----
@@ -247,7 +277,7 @@ export default function Poin() {
 
       {/* Pill Switcher */}
       <div className="flex items-center gap-2 mb-8 bg-slate-200/50 p-1 rounded-full w-max">
-        {(["Riwayat", "Rekap Siswa"] as const).map((tab) => (
+        {(["Riwayat", "Rekap per Kelas"] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -258,7 +288,7 @@ export default function Poin() {
             }`}
           >
             {tab === "Riwayat" && <History className="w-4 h-4" />}
-            {tab === "Rekap Siswa" && <Users className="w-4 h-4" />}
+            {tab === "Rekap per Kelas" && <Users className="w-4 h-4" />}
             {tab}
           </button>
         ))}
@@ -461,11 +491,11 @@ export default function Poin() {
       )}
 
       {/* Rekap Siswa Tab */}
-      {activeTab === "Rekap Siswa" && (
+      {activeTab === "Rekap per Kelas" && (
         <>
           {/* Filter bar */}
           <div className="flex items-center gap-3 mb-4 flex-wrap">
-            <span className="text-sm font-medium text-slate-500">Filter Kelas:</span>
+            <span className="text-sm font-medium text-slate-500">Rekap kelas:</span>
             <Select value={rekapKelasFilter} onValueChange={setRekapKelasFilter}>
               <SelectTrigger className="w-[160px] h-8 text-sm">
                 <SelectValue placeholder="Semua Kelas" />
@@ -494,16 +524,17 @@ export default function Poin() {
                   <th className="font-semibold p-4 text-emerald-600">Poin Positif</th>
                   <th className="font-semibold p-4 text-rose-600">Poin Negatif</th>
                   <th className="font-semibold p-4">Total Poin</th>
+                  <th className="font-semibold p-4 text-right">Riwayat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {isLoading ? (
                   Array(5).fill(0).map((_, i) => (
-                    <tr key={i}><td colSpan={5} className="p-4"><Skeleton className="h-6 w-full" /></td></tr>
+                    <tr key={i}><td colSpan={6} className="p-4"><Skeleton className="h-6 w-full" /></td></tr>
                   ))
                 ) : filteredRekapRows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-12 text-center text-slate-400">
+                    <td colSpan={6} className="p-12 text-center text-slate-400">
                       {rekapKelasFilter !== "all" ? `Tidak ada siswa di kelas ${rekapKelasFilter}.` : "Belum ada data poin."}
                     </td>
                   </tr>
@@ -543,6 +574,18 @@ export default function Poin() {
                         {s.saldo > 0 ? "+" : ""}{s.saldo}
                       </span>
                     </td>
+                    <td className="p-4 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedStudent(s)}
+                        className="text-blue-700 hover:text-blue-800"
+                      >
+                        <History className="w-4 h-4 mr-1" />
+                        Lihat
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -551,6 +594,61 @@ export default function Poin() {
         </div>
         </>
       )}
+
+      {/* Riwayat per siswa */}
+      <Dialog open={!!selectedStudent} onOpenChange={(open) => !open && setSelectedStudent(null)}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Riwayat Poin Siswa</DialogTitle>
+            {selectedStudent && (
+              <p className="text-sm text-slate-500">
+                {selectedStudent.namaLengkap} · Kelas {selectedStudent.kelas}
+              </p>
+            )}
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg bg-emerald-50 p-3">
+              <div className="text-xs font-medium text-emerald-700">Poin positif</div>
+              <div className="mt-1 text-xl font-bold text-emerald-800">+{selectedStudentTotals.positif}</div>
+            </div>
+            <div className="rounded-lg bg-rose-50 p-3">
+              <div className="text-xs font-medium text-rose-700">Poin negatif</div>
+              <div className="mt-1 text-xl font-bold text-rose-800">-{selectedStudentTotals.negatif}</div>
+            </div>
+          </div>
+          <div className="overflow-hidden rounded-lg border">
+            {isSelectedStudentPointsLoading ? (
+              <div className="space-y-3 p-4">
+                {Array(3).fill(0).map((_, index) => <Skeleton key={index} className="h-12 w-full" />)}
+              </div>
+            ) : isSelectedStudentPointsError ? (
+              <p className="p-8 text-center text-sm text-rose-600">Riwayat poin gagal dimuat. Silakan coba lagi.</p>
+            ) : sortedSelectedStudentPoints.length === 0 ? (
+              <p className="p-8 text-center text-sm text-slate-400">Belum ada riwayat poin untuk siswa ini.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {sortedSelectedStudentPoints.map((point: any) => (
+                  <div key={point.id} className="flex items-start justify-between gap-4 p-4">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-700">{point.keterangan}</div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        {format(new Date(point.tanggal), "dd MMM yyyy")}
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                      point.jenis === "positif"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-rose-100 text-rose-700"
+                    }`}>
+                      {point.jenis === "positif" ? `+${point.poin}` : `-${point.poin}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Input Poin Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
